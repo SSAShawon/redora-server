@@ -3,6 +3,8 @@ import express from "express";
 import cors from "cors";
 import { toNodeHandler } from "better-auth/node";
 import { auth } from "./config/auth.js";
+import connectDatabase from "./config/database.js";
+import { connectMongoClient } from "./config/mongodb.js";
 import donationRoutes from "./modules/donations/donation.routes.js";
 import adminRoutes from "./modules/admin/admin.routes.js";
 
@@ -16,8 +18,26 @@ app.use(
   })
 );
 
+// Database Connection Middleware
+app.use(async (_req, res, next) => {
+  try {
+    await Promise.all([
+      connectDatabase(),
+      connectMongoClient(),
+    ]);
+
+    next();
+  } catch (error) {
+    console.error("Database connection failed:", error);
+
+    res.status(503).json({
+      success: false,
+      message: "Database connection unavailable.",
+    });
+  }
+});
+
 // Better Auth Handler
-// Must be before express.json()
 app.all("/api/auth/*splat", toNodeHandler(auth));
 
 // Body Parsers
@@ -42,6 +62,8 @@ app.get("/api/health", (_req, res) => {
 
 // Donation Routes
 app.use("/api/donation-requests", donationRoutes);
+
 // Admin Routes
 app.use("/api/admin", adminRoutes);
+
 export default app;
