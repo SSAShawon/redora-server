@@ -28,6 +28,15 @@ export const auth = betterAuth({
     client: mongoClient,
   }),
 
+  // Production cross-site cookie configuration
+  advanced: {
+    defaultCookieAttributes: {
+      sameSite: "none",
+      secure: true,
+      httpOnly: true,
+    },
+  },
+
   emailAndPassword: {
     enabled: true,
     requireEmailVerification: false,
