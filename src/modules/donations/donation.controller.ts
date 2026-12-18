@@ -67,10 +67,15 @@ export const createDonationRequest: RequestHandler = async (req, res) => {
     const today = new Date();
     today.setUTCHours(0, 0, 0, 0);
 
-    if (Number.isNaN(parsedDate.getTime()) || parsedDate < today) {
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(donationDate) ||
+      Number.isNaN(parsedDate.getTime()) ||
+      parsedDate.toISOString().slice(0, 10) !== donationDate ||
+      parsedDate < today
+    ) {
       res.status(400).json({
         success: false,
-        message: "Donation date cannot be in the past.",
+        message: "Please provide a valid future or current donation date.",
       });
       return;
     }
@@ -316,11 +321,20 @@ export const getMyDonationRequests: RequestHandler = async (req, res) => {
 export const getDonationRequestById: RequestHandler = async (req, res) => {
   try {
     const id = req.params.id;
+    const user = res.locals.user;
 
     if (typeof id !== "string" || !/^[0-9a-fA-F]{24}$/.test(id)) {
       res.status(400).json({
         success: false,
         message: "Invalid donation request ID.",
+      });
+      return;
+    }
+
+    if (!user) {
+      res.status(401).json({
+        success: false,
+        message: "Authentication required.",
       });
       return;
     }
@@ -331,6 +345,20 @@ export const getDonationRequestById: RequestHandler = async (req, res) => {
       res.status(404).json({
         success: false,
         message: "Donation request not found.",
+      });
+      return;
+    }
+
+    const isAdminOrVolunteer =
+      user.role === "admin" || user.role === "volunteer";
+
+    const isRequester = request.requesterId === user.id;
+    const isAssignedDonor = request.donorId === user.id;
+
+    if (!isAdminOrVolunteer && !isRequester && !isAssignedDonor) {
+      res.status(403).json({
+        success: false,
+        message: "You are not allowed to view this donation request.",
       });
       return;
     }
@@ -420,14 +448,18 @@ export const updateMyDonationRequest: RequestHandler = async (req, res) => {
       const dateValue = updates.donationDate as string;
       const parsedDate = new Date(`${dateValue}T00:00:00.000Z`);
 
+      const today = new Date();
+      today.setUTCHours(0, 0, 0, 0);
+
       if (
         !/^\d{4}-\d{2}-\d{2}$/.test(dateValue) ||
         Number.isNaN(parsedDate.getTime()) ||
-        parsedDate.toISOString().slice(0, 10) !== dateValue
+        parsedDate.toISOString().slice(0, 10) !== dateValue ||
+        parsedDate < today
       ) {
         res.status(400).json({
           success: false,
-          message: "Invalid donation date.",
+          message: "Invalid donation date. Past dates are not allowed.",
         });
         return;
       }
@@ -621,7 +653,7 @@ export const updateAcceptedDonationStatus: RequestHandler = async (
       return;
     }
 
-    if (!["done", "canceled"].includes(status)) {
+    if (typeof status !== "string" || !["done", "canceled"].includes(status)) {
       res.status(400).json({
         success: false,
         message: "Status must be either done or canceled.",
@@ -803,6 +835,7 @@ export const getAllDonationRequests: RequestHandler = async (req, res) => {
 };
 
 // Admin: Update Any Donation Request
+
 export const adminUpdateDonationRequest: RequestHandler = async (req, res) => {
   try {
     const id = req.params.id;
@@ -905,8 +938,23 @@ export const adminUpdateDonationRequest: RequestHandler = async (req, res) => {
       return;
     }
 
-    const updatedRequest = await DonationRequest.findByIdAndUpdate(
-      id,
+    // Reset donor assignment when returning to pending.
+    if (updates.status === "pending") {
+      updates.donorId = null;
+    }
+
+    // In-progress requests must already have an assigned donor.
+    const filter: Record<string, unknown> = { _id: id };
+
+    if (updates.status === "inprogress") {
+      filter.donorId = {
+        $exists: true,
+        $nin: [null, ""],
+      };
+    }
+
+    const updatedRequest = await DonationRequest.findOneAndUpdate(
+      filter,
       { $set: updates },
       {
         new: true,
@@ -915,9 +963,12 @@ export const adminUpdateDonationRequest: RequestHandler = async (req, res) => {
     ).lean();
 
     if (!updatedRequest) {
-      res.status(404).json({
+      res.status(409).json({
         success: false,
-        message: "Donation request not found.",
+        message:
+          updates.status === "inprogress"
+            ? "A donor must accept this request before it can be marked in progress."
+            : "Donation request not found.",
       });
       return;
     }
@@ -978,6 +1029,7 @@ export const adminDeleteDonationRequest: RequestHandler = async (req, res) => {
 };
 
 // Volunteer: Update Donation Request Status
+
 export const volunteerUpdateDonationStatus: RequestHandler = async (
   req,
   res,
@@ -1004,9 +1056,26 @@ export const volunteerUpdateDonationStatus: RequestHandler = async (
       return;
     }
 
-    const updatedRequest = await DonationRequest.findByIdAndUpdate(
-      id,
-      { $set: { status } },
+    const filter: Record<string, unknown> = { _id: id };
+
+    const updates: Record<string, unknown> = { status };
+
+    // A donor must already be assigned before in-progress status.
+    if (status === "inprogress") {
+      filter.donorId = {
+        $exists: true,
+        $nin: [null, ""],
+      };
+    }
+
+    // Clear donor assignment when returning to pending.
+    if (status === "pending") {
+      updates.donorId = null;
+    }
+
+    const updatedRequest = await DonationRequest.findOneAndUpdate(
+      filter,
+      { $set: updates },
       {
         new: true,
         runValidators: true,
@@ -1014,9 +1083,12 @@ export const volunteerUpdateDonationStatus: RequestHandler = async (
     ).lean();
 
     if (!updatedRequest) {
-      res.status(404).json({
+      res.status(409).json({
         success: false,
-        message: "Donation request not found.",
+        message:
+          status === "inprogress"
+            ? "A donor must accept this request before it can be marked in progress."
+            : "Donation request not found.",
       });
       return;
     }
