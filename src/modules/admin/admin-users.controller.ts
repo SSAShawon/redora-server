@@ -8,17 +8,13 @@ type AdminUserStatus = "active" | "blocked";
 
 const usersCollection = authDatabase.collection("user");
 
-
 function getUserIdFilter(id: string): Filter<Document> | null {
   if (!id.trim() || !ObjectId.isValid(id) || id.length !== 24) {
     return null;
   }
 
-  return {
-    _id: new ObjectId(id),
-  };
+  return { _id: new ObjectId(id) };
 }
-
 
 // GET /api/admin/users
 export const getAllUsers: RequestHandler = async (req, res) => {
@@ -127,7 +123,7 @@ export const updateUserStatus: RequestHandler = async (req, res) => {
     if (id === currentUser.id) {
       res.status(400).json({
         success: false,
-        message: "You cannot block or change your own account status.",
+        message: "You cannot change your own account status.",
       });
       return;
     }
@@ -202,14 +198,50 @@ export const updateUserRole: RequestHandler = async (req, res) => {
       return;
     }
 
-    const result = await usersCollection.updateOne(idFilter, {
-      $set: { role },
+    const targetUser = await usersCollection.findOne(idFilter, {
+      projection: { role: 1 },
     });
 
-    if (result.matchedCount === 0) {
+    if (!targetUser) {
       res.status(404).json({
         success: false,
         message: "User not found.",
+      });
+      return;
+    }
+
+    const currentRole = targetUser.role || "donor";
+
+    const allowedPromotion =
+      (currentRole === "donor" &&
+        (role === "volunteer" || role === "admin")) ||
+      (currentRole === "volunteer" && role === "admin");
+
+    if (!allowedPromotion) {
+      res.status(403).json({
+        success: false,
+        message:
+          currentRole === "admin"
+            ? "Admin role cannot be changed."
+            : "This role promotion is not allowed.",
+      });
+      return;
+    }
+
+    const result = await usersCollection.updateOne(
+      {
+        ...idFilter,
+        role: currentRole,
+      },
+      {
+        $set: { role },
+      }
+    );
+
+    if (result.matchedCount === 0) {
+      res.status(409).json({
+        success: false,
+        message: "User role changed concurrently. Refresh and try again.",
       });
       return;
     }

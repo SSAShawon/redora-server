@@ -104,6 +104,7 @@ router.delete(
 router.get(
   "/:id",
   requireAuth,
+  requireActiveUser,
   getDonationRequestById
 );
 

@@ -1,11 +1,8 @@
-
 import type { RequestHandler } from "express";
 
 export type UserRole = "admin" | "donor" | "volunteer";
 
-export const authorizeRoles = (
-  ...allowedRoles: UserRole[]
-): RequestHandler => {
+export const authorizeRoles = (...allowedRoles: UserRole[]): RequestHandler => {
   return (_req, res, next) => {
     const user = res.locals.user;
 
@@ -18,6 +15,16 @@ export const authorizeRoles = (
     }
 
     const userRole = user.role as UserRole;
+
+    const validRoles: UserRole[] = ["admin", "donor", "volunteer"];
+
+    if (!validRoles.includes(userRole)) {
+      res.status(403).json({
+        success: false,
+        message: "Invalid user role.",
+      });
+      return;
+    }
 
     if (!allowedRoles.includes(userRole)) {
       res.status(403).json({
