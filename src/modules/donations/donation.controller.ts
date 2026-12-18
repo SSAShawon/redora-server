@@ -2,10 +2,7 @@ import type { RequestHandler } from "express";
 import { ObjectId } from "mongodb";
 import { authDatabase } from "../../config/mongodb.js";
 import DonationRequest from "./donation-request.model.js";
-const VALID_BLOOD_GROUPS = [
-  "A+", "A-", "B+", "B-",
-  "AB+", "AB-", "O+", "O-",
-];
+const VALID_BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 
 // Create Donation Request
 export const createDonationRequest: RequestHandler = async (req, res) => {
@@ -67,10 +64,13 @@ export const createDonationRequest: RequestHandler = async (req, res) => {
 
     const parsedDate = new Date(`${donationDate}T00:00:00.000Z`);
 
-    if (Number.isNaN(parsedDate.getTime())) {
+    const today = new Date();
+    today.setUTCHours(0, 0, 0, 0);
+
+    if (Number.isNaN(parsedDate.getTime()) || parsedDate < today) {
       res.status(400).json({
         success: false,
-        message: "Invalid donation date.",
+        message: "Donation date cannot be in the past.",
       });
       return;
     }
@@ -120,7 +120,7 @@ export const getPublicDonationRequests: RequestHandler = async (req, res) => {
     const page = Math.max(1, Math.floor(Number(req.query.page) || 1));
     const limit = Math.min(
       50,
-      Math.max(1, Math.floor(Number(req.query.limit) || 6))
+      Math.max(1, Math.floor(Number(req.query.limit) || 6)),
     );
 
     const bloodGroup =
@@ -157,7 +157,7 @@ export const getPublicDonationRequests: RequestHandler = async (req, res) => {
 
     const requests = await DonationRequest.find(filter)
       .select(
-        "recipientName bloodGroup district upazila hospitalName fullAddress donationDate donationTime requestMessage status createdAt"
+        "recipientName bloodGroup district upazila hospitalName fullAddress donationDate donationTime requestMessage status createdAt",
       )
       .sort({ createdAt: -1 })
       .skip((page - 1) * limit)
@@ -205,20 +205,13 @@ export const getMyDonationRequests: RequestHandler = async (req, res) => {
     const page = Math.max(1, Math.floor(Number(req.query.page) || 1));
     const limit = Math.min(
       50,
-      Math.max(1, Math.floor(Number(req.query.limit) || 6))
+      Math.max(1, Math.floor(Number(req.query.limit) || 6)),
     );
 
-    const validStatuses = [
-      "pending",
-      "inprogress",
-      "done",
-      "canceled",
-    ];
+    const validStatuses = ["pending", "inprogress", "done", "canceled"];
 
     const status =
-      typeof req.query.status === "string"
-        ? req.query.status
-        : undefined;
+      typeof req.query.status === "string" ? req.query.status : undefined;
 
     if (status && !validStatuses.includes(status)) {
       res.status(400).json({
@@ -244,11 +237,59 @@ export const getMyDonationRequests: RequestHandler = async (req, res) => {
       .limit(limit)
       .lean();
 
-    const formattedRequests = requests.map((request) => ({
-      ...request,
-      id: request._id.toString(),
-      requesterName: user.name,
-    }));
+    // Collect accepted donor IDs.
+    const donorIds = [
+      ...new Set(
+        requests
+          .filter(
+            (request) =>
+              request.status === "inprogress" &&
+              typeof request.donorId === "string" &&
+              ObjectId.isValid(request.donorId),
+          )
+          .map((request) => request.donorId as string),
+      ),
+    ];
+
+    // Fetch accepted donor information from Better Auth users.
+    const donorUsers =
+      donorIds.length > 0
+        ? await authDatabase
+            .collection("user")
+            .find({
+              _id: {
+                $in: donorIds.map((id) => new ObjectId(id)),
+              },
+            })
+            .project<{
+              _id: ObjectId;
+              name?: string;
+              email?: string;
+            }>({
+              name: 1,
+              email: 1,
+            })
+            .toArray()
+        : [];
+
+    const donorMap = new Map(
+      donorUsers.map((donor) => [donor._id.toString(), donor]),
+    );
+
+    const formattedRequests = requests.map((request) => {
+      const donor =
+        request.status === "inprogress" && request.donorId
+          ? donorMap.get(request.donorId)
+          : undefined;
+
+      return {
+        ...request,
+        id: request._id.toString(),
+        requesterName: user.name,
+        donorName: donor?.name || undefined,
+        donorEmail: donor?.email || undefined,
+      };
+    });
 
     res.status(200).json({
       success: true,
@@ -276,7 +317,7 @@ export const getDonationRequestById: RequestHandler = async (req, res) => {
   try {
     const id = req.params.id;
 
-if (typeof id !== "string" || !/^[0-9a-fA-F]{24}$/.test(id)) {
+    if (typeof id !== "string" || !/^[0-9a-fA-F]{24}$/.test(id)) {
       res.status(400).json({
         success: false,
         message: "Invalid donation request ID.",
@@ -414,7 +455,7 @@ export const updateMyDonationRequest: RequestHandler = async (req, res) => {
       {
         new: true,
         runValidators: true,
-      }
+      },
     ).lean();
 
     if (!updatedRequest) {
@@ -532,13 +573,14 @@ export const acceptDonationRequest: RequestHandler = async (req, res) => {
       {
         new: true,
         runValidators: true,
-      }
+      },
     ).lean();
 
     if (!acceptedRequest) {
       res.status(409).json({
         success: false,
-        message: "This donation request has already been accepted or is no longer available.",
+        message:
+          "This donation request has already been accepted or is no longer available.",
       });
       return;
     }
@@ -564,7 +606,7 @@ export const acceptDonationRequest: RequestHandler = async (req, res) => {
 // Update Accepted Donation Status
 export const updateAcceptedDonationStatus: RequestHandler = async (
   req,
-  res
+  res,
 ) => {
   try {
     const user = res.locals.user;
@@ -599,7 +641,7 @@ export const updateAcceptedDonationStatus: RequestHandler = async (
       {
         new: true,
         runValidators: true,
-      }
+      },
     ).lean();
 
     if (!updatedRequest) {
@@ -636,20 +678,13 @@ export const getAllDonationRequests: RequestHandler = async (req, res) => {
     const page = Math.max(1, Math.floor(Number(req.query.page) || 1));
     const limit = Math.min(
       50,
-      Math.max(1, Math.floor(Number(req.query.limit) || 10))
+      Math.max(1, Math.floor(Number(req.query.limit) || 10)),
     );
 
-    const validStatuses = [
-      "pending",
-      "inprogress",
-      "done",
-      "canceled",
-    ];
+    const validStatuses = ["pending", "inprogress", "done", "canceled"];
 
     const status =
-      typeof req.query.status === "string"
-        ? req.query.status
-        : undefined;
+      typeof req.query.status === "string" ? req.query.status : undefined;
 
     const bloodGroup =
       typeof req.query.bloodGroup === "string"
@@ -695,14 +730,13 @@ export const getAllDonationRequests: RequestHandler = async (req, res) => {
     const userIds = [
       ...new Set(
         requests.flatMap((request) =>
-          [request.requesterId, request.donorId]
-            .filter(
-              (id): id is string =>
-                typeof id === "string" &&
-                id.length === 24 &&
-                ObjectId.isValid(id)
-            )
-        )
+          [request.requesterId, request.donorId].filter(
+            (id): id is string =>
+              typeof id === "string" &&
+              id.length === 24 &&
+              ObjectId.isValid(id),
+          ),
+        ),
       ),
     ];
 
@@ -727,9 +761,7 @@ export const getAllDonationRequests: RequestHandler = async (req, res) => {
             .toArray()
         : [];
 
-    const userMap = new Map(
-      users.map((user) => [user._id.toString(), user])
-    );
+    const userMap = new Map(users.map((user) => [user._id.toString(), user]));
 
     const isAdmin = res.locals.user?.role === "admin";
 
@@ -770,12 +802,8 @@ export const getAllDonationRequests: RequestHandler = async (req, res) => {
   }
 };
 
-
 // Admin: Update Any Donation Request
-export const adminUpdateDonationRequest: RequestHandler = async (
-  req,
-  res
-) => {
+export const adminUpdateDonationRequest: RequestHandler = async (req, res) => {
   try {
     const id = req.params.id;
 
@@ -837,17 +865,9 @@ export const adminUpdateDonationRequest: RequestHandler = async (
       return;
     }
 
-    const validStatuses = [
-      "pending",
-      "inprogress",
-      "done",
-      "canceled",
-    ];
+    const validStatuses = ["pending", "inprogress", "done", "canceled"];
 
-    if (
-      updates.status &&
-      !validStatuses.includes(updates.status as string)
-    ) {
+    if (updates.status && !validStatuses.includes(updates.status as string)) {
       res.status(400).json({
         success: false,
         message: "Invalid donation request status.",
@@ -891,7 +911,7 @@ export const adminUpdateDonationRequest: RequestHandler = async (
       {
         new: true,
         runValidators: true,
-      }
+      },
     ).lean();
 
     if (!updatedRequest) {
@@ -921,10 +941,7 @@ export const adminUpdateDonationRequest: RequestHandler = async (
 };
 
 // Admin: Delete Any Donation Request
-export const adminDeleteDonationRequest: RequestHandler = async (
-  req,
-  res
-) => {
+export const adminDeleteDonationRequest: RequestHandler = async (req, res) => {
   try {
     const id = req.params.id;
 
@@ -963,7 +980,7 @@ export const adminDeleteDonationRequest: RequestHandler = async (
 // Volunteer: Update Donation Request Status
 export const volunteerUpdateDonationStatus: RequestHandler = async (
   req,
-  res
+  res,
 ) => {
   try {
     const id = req.params.id;
@@ -977,12 +994,7 @@ export const volunteerUpdateDonationStatus: RequestHandler = async (
       return;
     }
 
-    const validStatuses = [
-      "pending",
-      "inprogress",
-      "done",
-      "canceled",
-    ];
+    const validStatuses = ["pending", "inprogress", "done", "canceled"];
 
     if (typeof status !== "string" || !validStatuses.includes(status)) {
       res.status(400).json({
@@ -998,7 +1010,7 @@ export const volunteerUpdateDonationStatus: RequestHandler = async (
       {
         new: true,
         runValidators: true,
-      }
+      },
     ).lean();
 
     if (!updatedRequest) {

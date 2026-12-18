@@ -7,6 +7,7 @@ import connectDatabase from "./config/database.js";
 import { connectMongoClient } from "./config/mongodb.js";
 import donationRoutes from "./modules/donations/donation.routes.js";
 import adminRoutes from "./modules/admin/admin.routes.js";
+import profileRoutes from "./modules/profile/profile.routes.js";
 
 const app = express();
 
@@ -65,5 +66,10 @@ app.use("/api/donation-requests", donationRoutes);
 
 // Admin Routes
 app.use("/api/admin", adminRoutes);
+
+// Profile Routes
+app.use("/api/profile", profileRoutes);
+
+
 
 export default app;
