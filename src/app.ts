@@ -12,6 +12,7 @@ import donorRoutes from "./modules/donors/donor.routes.js";
 import contactRoutes from "./modules/contact/contact.routes.js";
 import fundingRoutes from "./modules/funding/funding.routes.js";
 import uploadRoutes from "./modules/upload/upload.routes.js";
+import chatbotRoutes from "./modules/chatbot/chatbot.routes.js";
 
 const app = express();
 
@@ -85,6 +86,9 @@ app.use("/api/funding", fundingRoutes);
 
 // Image Upload Routes (imgBB)
 app.use("/api/upload", uploadRoutes);
+
+// Public Blood-Donation Chatbot Routes
+app.use("/api/chatbot", chatbotRoutes);
 
 
 
