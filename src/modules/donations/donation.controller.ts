@@ -354,8 +354,17 @@ export const getDonationRequestById: RequestHandler = async (req, res) => {
 
     const isRequester = request.requesterId === user.id;
     const isAssignedDonor = request.donorId === user.id;
+    const isActiveDonorViewingPending =
+      user.role === "donor" &&
+      user.status !== "blocked" &&
+      request.status === "pending";
 
-    if (!isAdminOrVolunteer && !isRequester && !isAssignedDonor) {
+    if (
+      !isAdminOrVolunteer &&
+      !isRequester &&
+      !isAssignedDonor &&
+      !isActiveDonorViewingPending
+    ) {
       res.status(403).json({
         success: false,
         message: "You are not allowed to view this donation request.",
