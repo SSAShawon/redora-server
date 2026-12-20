@@ -1,31 +1,85 @@
 
 import type { RequestHandler } from "express";
-import { fromNodeHeaders } from "better-auth/node";
 import { ObjectId } from "mongodb";
 import { auth } from "../config/auth.js";
 import { authDatabase } from "../config/mongodb.js";
 
-// Verify whether the user is authenticated
+function asString(value: unknown, fallback = ""): string {
+  return typeof value === "string" ? value : fallback;
+}
+
+function getBearerToken(authorizationHeader?: string): string | null {
+  if (!authorizationHeader) return null;
+
+  const match = /^Bearer\s+(\S+)$/i.exec(authorizationHeader.trim());
+  return match ? match[1] : null;
+}
+
+// Verify the JWT access token sent in the Authorization header.
 export const requireAuth: RequestHandler = async (
   req,
   res,
   next
 ) => {
   try {
-    const session = await auth.api.getSession({
-      headers: fromNodeHeaders(req.headers),
-    });
+    const token = getBearerToken(req.headers.authorization);
 
-    if (!session) {
+    if (!token) {
+      res.setHeader("WWW-Authenticate", 'Bearer realm="REDORA"');
       res.status(401).json({
         success: false,
-        message: "Please log in to continue.",
+        message: "Unauthorized. Please log in to continue.",
       });
       return;
     }
 
-    // Store authenticated user information
-    res.locals.user = session.user;
+    // Verifies the signature with the JWKS key, plus issuer, audience and exp.
+    const { payload } = await auth.api.verifyJWT({
+      body: { token },
+    });
+
+    if (!payload) {
+      res.setHeader("WWW-Authenticate", 'Bearer realm="REDORA", error="invalid_token"');
+      res.status(401).json({
+        success: false,
+        message: "Invalid or expired access token. Please log in again.",
+      });
+      return;
+    }
+
+    const userId =
+      typeof payload.sub === "string"
+        ? payload.sub
+        : asString(payload.id);
+
+    if (!userId) {
+      res.setHeader("WWW-Authenticate", 'Bearer realm="REDORA", error="invalid_token"');
+      res.status(401).json({
+        success: false,
+        message: "Invalid access token payload.",
+      });
+      return;
+    }
+
+    // Only trust identity claims carried inside the verified JWT. The latest
+    // role/status are re-checked against MongoDB by requireActiveUser.
+    res.locals.user = {
+      id: userId,
+      name: asString(payload.name),
+      email: asString(payload.email),
+      image: asString(payload.image),
+      role: asString(payload.role, "donor"),
+      status: asString(payload.status, "active"),
+      bloodGroup: asString(payload.bloodGroup),
+      district: asString(payload.district),
+      upazila: asString(payload.upazila),
+      emailVerified:
+        typeof payload.emailVerified === "boolean"
+          ? payload.emailVerified
+          : false,
+      createdAt: payload.createdAt,
+      updatedAt: payload.updatedAt,
+    };
 
     next();
   } catch (error) {
