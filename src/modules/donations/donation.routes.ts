@@ -12,6 +12,7 @@ import {
   createDonationRequest,
   getPublicDonationRequests,
   getPublicDonationStats,
+  getPublicDonationRequestById,
   getMyDonationRequests,
   getDonationRequestById,
   updateMyDonationRequest,
@@ -31,6 +32,9 @@ router.get("/", getPublicDonationRequests);
 
 // Public: Get live donation statistics
 router.get("/public-stats", getPublicDonationStats);
+
+// Public: Get a single pending donation request (privacy-safe fields only)
+router.get("/public/:id", getPublicDonationRequestById);
 
 // Donor: Get own donation requests
 router.get(

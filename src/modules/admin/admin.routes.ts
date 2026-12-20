@@ -20,10 +20,17 @@ const adminOnly = [
   authorizeRoles("admin"),
 ];
 
+// Volunteers share the same dashboard home as admins.
+const adminOrVolunteer = [
+  requireAuth,
+  requireActiveUser,
+  authorizeRoles("admin", "volunteer"),
+];
+
 // Dashboard statistics
 router.get(
   "/dashboard-stats",
-  ...adminOnly,
+  ...adminOrVolunteer,
   getAdminDashboardStats
 );
 

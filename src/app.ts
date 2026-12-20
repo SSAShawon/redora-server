@@ -9,6 +9,8 @@ import donationRoutes from "./modules/donations/donation.routes.js";
 import adminRoutes from "./modules/admin/admin.routes.js";
 import profileRoutes from "./modules/profile/profile.routes.js";
 import donorRoutes from "./modules/donors/donor.routes.js";
+import contactRoutes from "./modules/contact/contact.routes.js";
+import fundingRoutes from "./modules/funding/funding.routes.js";
 
 const app = express();
 
@@ -42,9 +44,9 @@ app.use(async (_req, res, next) => {
 // Better Auth Handler
 app.all("/api/auth/*splat", toNodeHandler(auth));
 
-// Body Parsers
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+// Body Parsers (raised limit so avatar data URLs fit)
+app.use(express.json({ limit: "2mb" }));
+app.use(express.urlencoded({ extended: true, limit: "2mb" }));
 
 // Health Check
 app.get("/", (_req, res) => {
@@ -73,6 +75,12 @@ app.use("/api/profile", profileRoutes);
 
 // Public Donor Directory Routes
 app.use("/api/donors", donorRoutes);
+
+// Contact Form Routes
+app.use("/api/contact", contactRoutes);
+
+// Funding Routes
+app.use("/api/funding", fundingRoutes);
 
 
 

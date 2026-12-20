@@ -20,6 +20,9 @@ export const getAdminDashboardStats: RequestHandler = async (
 ) => {
   try {
     const usersCollection = authDatabase.collection("user");
+    const fundingCollection = authDatabase.collection(
+      "funding_contributions"
+    );
 
     const [
       totalUsers,
@@ -30,6 +33,7 @@ export const getAdminDashboardStats: RequestHandler = async (
       statusCounts,
       bloodGroupCounts,
       recentRequests,
+      fundingTotals,
     ] = await Promise.all([
       usersCollection.countDocuments(),
       usersCollection.countDocuments({ role: "donor" }),
@@ -69,7 +73,20 @@ export const getAdminDashboardStats: RequestHandler = async (
           "recipientName bloodGroup district upazila donationDate status createdAt"
         )
         .lean(),
+
+      fundingCollection
+        .aggregate<{ _id: null; totalAmount: number }>([
+          {
+            $group: {
+              _id: null,
+              totalAmount: { $sum: "$amount" },
+            },
+          },
+        ])
+        .toArray(),
     ]);
+
+    const totalFunding = fundingTotals[0]?.totalAmount ?? 0;
 
     const byStatus = {
       pending: 0,
@@ -99,6 +116,7 @@ export const getAdminDashboardStats: RequestHandler = async (
         totalVolunteers,
         totalAdmins,
         totalRequests,
+        totalFunding,
         byStatus,
         byBloodGroup,
         recentRequests,

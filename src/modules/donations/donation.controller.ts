@@ -222,6 +222,84 @@ export const getPublicDonationStats: RequestHandler = async (_req, res) => {
   }
 };
 
+// Get Public Single Pending Donation Request
+export const getPublicDonationRequestById: RequestHandler = async (
+  req,
+  res,
+) => {
+  try {
+    const id = req.params.id;
+
+    if (typeof id !== "string" || !/^[0-9a-fA-F]{24}$/.test(id)) {
+      res.status(400).json({
+        success: false,
+        message: "Invalid donation request ID.",
+      });
+      return;
+    }
+
+    // Only pending requests are publicly viewable.
+    const request = await DonationRequest.findOne({
+      _id: id,
+      status: "pending",
+    })
+      .select(
+        "recipientName requesterId bloodGroup district upazila hospitalName fullAddress donationDate donationTime requestMessage status createdAt",
+      )
+      .lean();
+
+    if (!request) {
+      res.status(404).json({
+        success: false,
+        message: "Donation request not found or is no longer open.",
+      });
+      return;
+    }
+
+    let requesterName = "";
+
+    if (
+      typeof request.requesterId === "string" &&
+      ObjectId.isValid(request.requesterId)
+    ) {
+      const requester = await authDatabase.collection("user").findOne(
+        { _id: new ObjectId(request.requesterId) },
+        { projection: { name: 1 } },
+      );
+
+      requesterName =
+        typeof requester?.name === "string" ? requester.name : "";
+    }
+
+    res.status(200).json({
+      success: true,
+      message: "Donation request fetched successfully.",
+      data: {
+        id: request._id.toString(),
+        recipientName: request.recipientName,
+        requesterName,
+        bloodGroup: request.bloodGroup,
+        district: request.district,
+        upazila: request.upazila,
+        hospitalName: request.hospitalName,
+        fullAddress: request.fullAddress,
+        donationDate: request.donationDate,
+        donationTime: request.donationTime,
+        requestMessage: request.requestMessage,
+        status: request.status,
+        createdAt: request.createdAt,
+      },
+    });
+  } catch (error) {
+    console.error("Get public donation request error:", error);
+
+    res.status(500).json({
+      success: false,
+      message: "Failed to fetch donation request.",
+    });
+  }
+};
+
 // Get Logged-in Donor's Own Donation Requests
 export const getMyDonationRequests: RequestHandler = async (req, res) => {
   try {
@@ -698,10 +776,12 @@ export const updateAcceptedDonationStatus: RequestHandler = async (
       return;
     }
 
+    // The requester (donor dashboard) or the assigned donor (public request
+    // page) can move an in-progress request to done or canceled.
     const updatedRequest = await DonationRequest.findOneAndUpdate(
       {
         _id: id,
-        donorId: user.id,
+        $or: [{ requesterId: user.id }, { donorId: user.id }],
         status: "inprogress",
       },
       {
@@ -717,7 +797,7 @@ export const updateAcceptedDonationStatus: RequestHandler = async (
       res.status(404).json({
         success: false,
         message:
-          "Accepted donation request not found or it is no longer in progress.",
+          "Donation request not found, is no longer in progress, or you do not have access to update it.",
       });
       return;
     }

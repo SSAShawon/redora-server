@@ -96,11 +96,13 @@ export const updateMyProfile: RequestHandler = async (req, res) => {
       bloodGroup,
       district,
       upazila,
+      image,
     } = req.body as {
       name?: string;
       bloodGroup?: string;
       district?: string;
       upazila?: string;
+      image?: string;
     };
 
     if (
@@ -150,16 +152,59 @@ export const updateMyProfile: RequestHandler = async (req, res) => {
       return;
     }
 
+    let normalizedImage: string | undefined;
+
+    if (image !== undefined) {
+      if (typeof image !== "string") {
+        res.status(400).json({
+          success: false,
+          message: "Invalid avatar image.",
+        });
+        return;
+      }
+
+      const trimmedImage = image.trim();
+
+      if (trimmedImage.length > 0) {
+        const dataImagePattern =
+          /^data:image\/(?:png|jpe?g|webp|gif);base64,[A-Za-z0-9+/]+=*$/;
+        const httpUrlPattern = /^https?:\/\/[^\s]+$/i;
+
+        const isAllowedDataImage =
+          dataImagePattern.test(trimmedImage) &&
+          trimmedImage.length <= 1_500_000;
+        const isAllowedUrl =
+          httpUrlPattern.test(trimmedImage) && trimmedImage.length <= 2048;
+
+        if (!isAllowedDataImage && !isAllowedUrl) {
+          res.status(400).json({
+            success: false,
+            message:
+              "Avatar must be a valid image under 1.5 MB or a valid image URL.",
+          });
+          return;
+        }
+      }
+
+      normalizedImage = trimmedImage;
+    }
+
+    const updateFields: Record<string, unknown> = {
+      name: name.trim(),
+      bloodGroup,
+      district: district.trim(),
+      upazila: upazila.trim(),
+      updatedAt: new Date(),
+    };
+
+    if (normalizedImage !== undefined) {
+      updateFields.image = normalizedImage;
+    }
+
     const result = await usersCollection.findOneAndUpdate(
       { _id: new ObjectId(user.id) },
       {
-        $set: {
-          name: name.trim(),
-          bloodGroup,
-          district: district.trim(),
-          upazila: upazila.trim(),
-          updatedAt: new Date(),
-        },
+        $set: updateFields,
       },
       {
         returnDocument: "after",
