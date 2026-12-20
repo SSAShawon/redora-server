@@ -194,6 +194,34 @@ export const getPublicDonationRequests: RequestHandler = async (req, res) => {
   }
 };
 
+// Get Public Donation Statistics
+export const getPublicDonationStats: RequestHandler = async (_req, res) => {
+  try {
+    const [completedDonations, activeDonors] = await Promise.all([
+      DonationRequest.countDocuments({ status: "done" }),
+      authDatabase
+        .collection("user")
+        .countDocuments({ role: "donor", status: { $ne: "blocked" } }),
+    ]);
+
+    res.status(200).json({
+      success: true,
+      message: "Public donation statistics fetched successfully.",
+      data: {
+        livesSaved: completedDonations,
+        registeredDonors: activeDonors,
+        requestsFulfilled: completedDonations,
+      },
+    });
+  } catch (error) {
+    console.error("Get public donation stats error:", error);
+    res.status(500).json({
+      success: false,
+      message: "Failed to fetch donation statistics.",
+    });
+  }
+};
+
 // Get Logged-in Donor's Own Donation Requests
 export const getMyDonationRequests: RequestHandler = async (req, res) => {
   try {

@@ -11,6 +11,7 @@ import { authorizeRoles } from "../../middlewares/role.middleware.js";
 import {
   createDonationRequest,
   getPublicDonationRequests,
+  getPublicDonationStats,
   getMyDonationRequests,
   getDonationRequestById,
   updateMyDonationRequest,
@@ -27,6 +28,9 @@ const router = Router();
 
 // Public: Get pending donation requests
 router.get("/", getPublicDonationRequests);
+
+// Public: Get live donation statistics
+router.get("/public-stats", getPublicDonationStats);
 
 // Donor: Get own donation requests
 router.get(
