@@ -36,12 +36,12 @@ router.get("/public-stats", getPublicDonationStats);
 // Public: Get a single pending donation request (privacy-safe fields only)
 router.get("/public/:id", getPublicDonationRequestById);
 
-// Donor: Get own donation requests
+// Donor & Volunteer: Get own donation requests
 router.get(
   "/my-requests",
   requireAuth,
   requireActiveUser,
-  authorizeRoles("donor"),
+  authorizeRoles("donor", "volunteer"),
   getMyDonationRequests
 );
 
@@ -54,12 +54,12 @@ router.get(
   getAllDonationRequests
 );
 
-// Donor: Create donation request
+// Donor & Volunteer: Create donation request
 router.post(
   "/",
   requireAuth,
   requireActiveUser,
-  authorizeRoles("donor"),
+  authorizeRoles("donor", "volunteer"),
   createDonationRequest
 );
 
@@ -72,12 +72,12 @@ router.patch(
   acceptDonationRequest
 );
 
-// Donor: Update accepted donation status
+// Donor & Volunteer: Update accepted donation status (requester or assigned donor)
 router.patch(
   "/:id/status",
   requireAuth,
   requireActiveUser,
-  authorizeRoles("donor"),
+  authorizeRoles("donor", "volunteer"),
   updateAcceptedDonationStatus
 );
 
@@ -116,21 +116,21 @@ router.get(
   getDonationRequestById
 );
 
-// Donor: Update own donation request
+// Donor & Volunteer: Update own donation request
 router.patch(
   "/:id",
   requireAuth,
   requireActiveUser,
-  authorizeRoles("donor"),
+  authorizeRoles("donor", "volunteer"),
   updateMyDonationRequest
 );
 
-// Donor: Delete own donation request
+// Donor & Volunteer: Delete own donation request
 router.delete(
   "/:id",
   requireAuth,
   requireActiveUser,
-  authorizeRoles("donor"),
+  authorizeRoles("donor", "volunteer"),
   deleteMyDonationRequest
 );
 

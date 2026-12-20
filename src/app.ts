@@ -11,6 +11,7 @@ import profileRoutes from "./modules/profile/profile.routes.js";
 import donorRoutes from "./modules/donors/donor.routes.js";
 import contactRoutes from "./modules/contact/contact.routes.js";
 import fundingRoutes from "./modules/funding/funding.routes.js";
+import uploadRoutes from "./modules/upload/upload.routes.js";
 
 const app = express();
 
@@ -81,6 +82,9 @@ app.use("/api/contact", contactRoutes);
 
 // Funding Routes
 app.use("/api/funding", fundingRoutes);
+
+// Image Upload Routes (imgBB)
+app.use("/api/upload", uploadRoutes);
 
 
 
