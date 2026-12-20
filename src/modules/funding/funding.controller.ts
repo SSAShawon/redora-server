@@ -225,6 +225,9 @@ export const createFundingCheckout: RequestHandler = async (req, res) => {
     const stripe = getStripe();
     const checkoutSession = await stripe.checkout.sessions.create({
       mode: "payment",
+      // Charge exactly in USD as shown in the Give Fund modal instead of
+      // letting Stripe localize the presentment currency.
+      adaptive_pricing: { enabled: false },
       line_items: [
         {
           quantity: 1,
@@ -368,13 +371,14 @@ export const confirmFundingCheckout: RequestHandler = async (req, res) => {
     }
 
     const amountFromMetadata = Number(session.metadata?.bdtAmount);
-    const amountFromStripe = session.amount_total
-      ? session.amount_total / 100
-      : 0;
+    const paidCurrency = (session.currency || "usd").toLowerCase();
+    const paidAmount = session.amount_total ? session.amount_total / 100 : 0;
     const amount =
       Number.isFinite(amountFromMetadata) && amountFromMetadata > 0
         ? Math.round(amountFromMetadata * 100) / 100
-        : Math.round(amountFromStripe * 100) / 100;
+        : paidCurrency === "usd"
+          ? Math.round(paidAmount * getBdtPerUsd() * 100) / 100
+          : Math.round(paidAmount * 100) / 100;
 
     if (amount <= 0) {
       res.status(400).json({
@@ -398,8 +402,8 @@ export const confirmFundingCheckout: RequestHandler = async (req, res) => {
       message: session.metadata?.message || "",
       stripeSessionId: session.id,
       stripePaymentIntentId,
-      usdAmount: amountFromStripe,
-      usdCurrency: "usd",
+      paidAmount,
+      paidCurrency,
       createdAt: new Date(),
     };
 
