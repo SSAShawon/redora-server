@@ -4,6 +4,38 @@ import { authDatabase } from "../../config/mongodb.js";
 import DonationRequest from "./donation-request.model.js";
 const VALID_BLOOD_GROUPS = ["A+", "A-", "B+", "B-", "AB+", "AB-", "O+", "O-"];
 
+type DonationStatus = "pending" | "inprogress" | "done" | "canceled";
+
+const VALID_DONATION_STATUSES: DonationStatus[] = [
+  "pending",
+  "inprogress",
+  "done",
+  "canceled",
+];
+
+// Status changes allowed for admins and volunteers. Donors accept pending
+// requests (pending -> inprogress) and can only move in-progress requests to
+// done or canceled, so admin/volunteer transitions follow the same lifecycle.
+const ALLOWED_STATUS_TRANSITIONS: Record<DonationStatus, DonationStatus[]> = {
+  pending: ["canceled"],
+  inprogress: ["done", "canceled", "pending"],
+  done: ["pending"],
+  canceled: ["pending"],
+};
+
+function validateStatusTransition(
+  currentStatus: DonationStatus,
+  nextStatus: DonationStatus,
+): string | null {
+  if (currentStatus === nextStatus) return null;
+
+  if (!ALLOWED_STATUS_TRANSITIONS[currentStatus]?.includes(nextStatus)) {
+    return `Donation status cannot be changed from "${currentStatus}" to "${nextStatus}".`;
+  }
+
+  return null;
+}
+
 // Create Donation Request
 export const createDonationRequest: RequestHandler = async (req, res) => {
   try {
@@ -841,7 +873,12 @@ export const getAllDonationRequests: RequestHandler = async (req, res) => {
       const donorId = String(request.donorId ?? "");
 
       const requester = userMap.get(requesterId);
-      const donor = userMap.get(donorId);
+      // Donor contact details are only exposed while a donation is in
+      // progress, matching the donor-facing "My Donation Requests" payload.
+      const donor =
+        request.status === "inprogress" && donorId
+          ? userMap.get(donorId)
+          : undefined;
 
       return {
         ...request,
@@ -849,6 +886,7 @@ export const getAllDonationRequests: RequestHandler = async (req, res) => {
         requesterName: requester?.name || "Requester",
         requesterEmail: isAdmin ? requester?.email || "" : "",
         donorName: donor?.name || undefined,
+        donorEmail: donor?.email || undefined,
       };
     });
 
@@ -937,9 +975,10 @@ export const adminUpdateDonationRequest: RequestHandler = async (req, res) => {
       return;
     }
 
-    const validStatuses = ["pending", "inprogress", "done", "canceled"];
-
-    if (updates.status && !validStatuses.includes(updates.status as string)) {
+    if (
+      updates.status &&
+      !VALID_DONATION_STATUSES.includes(updates.status as DonationStatus)
+    ) {
       res.status(400).json({
         success: false,
         message: "Invalid donation request status.",
@@ -975,6 +1014,49 @@ export const adminUpdateDonationRequest: RequestHandler = async (req, res) => {
         message: "Invalid donation time. Use HH:mm format.",
       });
       return;
+    }
+
+    if (updates.status) {
+      const nextStatus = updates.status as DonationStatus;
+
+      const existingRequest = await DonationRequest.findById(id)
+        .select({ status: 1, donorId: 1 })
+        .lean();
+
+      if (!existingRequest) {
+        res.status(404).json({
+          success: false,
+          message: "Donation request not found.",
+        });
+        return;
+      }
+
+      const currentStatus = existingRequest.status as DonationStatus;
+
+      if (nextStatus !== currentStatus) {
+        // In-progress requests must already have an assigned donor.
+        if (nextStatus === "inprogress" && !existingRequest.donorId) {
+          res.status(409).json({
+            success: false,
+            message:
+              "A donor must accept this request before it can be marked in progress.",
+          });
+          return;
+        }
+
+        const transitionError = validateStatusTransition(
+          currentStatus,
+          nextStatus,
+        );
+
+        if (transitionError) {
+          res.status(400).json({
+            success: false,
+            message: transitionError,
+          });
+          return;
+        }
+      }
     }
 
     // Reset donor assignment when returning to pending.
@@ -1085,9 +1167,10 @@ export const volunteerUpdateDonationStatus: RequestHandler = async (
       return;
     }
 
-    const validStatuses = ["pending", "inprogress", "done", "canceled"];
-
-    if (typeof status !== "string" || !validStatuses.includes(status)) {
+    if (
+      typeof status !== "string" ||
+      !VALID_DONATION_STATUSES.includes(status as DonationStatus)
+    ) {
       res.status(400).json({
         success: false,
         message: "Invalid donation request status.",
@@ -1095,12 +1178,53 @@ export const volunteerUpdateDonationStatus: RequestHandler = async (
       return;
     }
 
+    const nextStatus = status as DonationStatus;
+
+    const updates: Record<string, unknown> = { status: nextStatus };
+
+    const existingRequest = await DonationRequest.findById(id)
+      .select({ status: 1, donorId: 1 })
+      .lean();
+
+    if (!existingRequest) {
+      res.status(404).json({
+        success: false,
+        message: "Donation request not found.",
+      });
+      return;
+    }
+
+    const currentStatus = existingRequest.status as DonationStatus;
+
+    if (nextStatus !== currentStatus) {
+      // A donor must already be assigned before in-progress status.
+      if (nextStatus === "inprogress" && !existingRequest.donorId) {
+        res.status(409).json({
+          success: false,
+          message:
+            "A donor must accept this request before it can be marked in progress.",
+        });
+        return;
+      }
+
+      const transitionError = validateStatusTransition(
+        currentStatus,
+        nextStatus,
+      );
+
+      if (transitionError) {
+        res.status(400).json({
+          success: false,
+          message: transitionError,
+        });
+        return;
+      }
+    }
+
     const filter: Record<string, unknown> = { _id: id };
 
-    const updates: Record<string, unknown> = { status };
-
     // A donor must already be assigned before in-progress status.
-    if (status === "inprogress") {
+    if (nextStatus === "inprogress") {
       filter.donorId = {
         $exists: true,
         $nin: [null, ""],
@@ -1108,7 +1232,7 @@ export const volunteerUpdateDonationStatus: RequestHandler = async (
     }
 
     // Clear donor assignment when returning to pending.
-    if (status === "pending") {
+    if (nextStatus === "pending") {
       updates.donorId = null;
     }
 
@@ -1125,7 +1249,7 @@ export const volunteerUpdateDonationStatus: RequestHandler = async (
       res.status(409).json({
         success: false,
         message:
-          status === "inprogress"
+          nextStatus === "inprogress"
             ? "A donor must accept this request before it can be marked in progress."
             : "Donation request not found.",
       });
